@@ -196,3 +196,23 @@ def test_clean_raw_data_dedupes_first_sorts_and_formats(tmp_path):
 def test_dedupe_policy_matches_the_original_script():
     # the stored models were estimated with the ORIGINAL 15092026.R, which keeps the FIRST row of a duplicated date
     assert CFG["dataset"]["dedupe_policy"] == "first"
+
+
+def test_lagging_source_without_print_for_last_day_is_carried_not_failed(wx, seed_state):
+    """Live 5 Dec: MPOC still showed 1 Dec as newest print while the seed ends 3 Dec. That is 'not published yet', not a wrong
+    series: no NA and no FAILED (tail-carry rules apply); the chain resumes once MPOC prints a day on/after the last stored day."""
+    by = seed_state["by_date"]
+    olds = sorted(d for d in by if d < LAST and by[d].get("KO1 Comdty") not in (None, by[LAST]["KO1 Comdty"]))
+    old = olds[-1]
+    r = ingest(wx, by, extra={("KO1 Comdty", "mpoc"): pd.Series({old: 4000.0})})
+    k = r.instruments["KO1 Comdty"]
+    assert not k.status.startswith("FAILED"), (k.status, k.detail)
+    assert "KO1 Comdty" not in r.na_written
+    assert "waiting_for_source" in k.diag
+
+
+def test_idx_anchor_tolerates_vendor_rounding_of_the_last_digit():
+    # Bloomberg JCI 3 Dec 5413.13 vs IDX 5413.136 (rounds to 5413.14) must not block the whole daily update
+    from ingest.merge import rel_diff
+    assert rel_diff(5413.14, 5413.13) <= CFG["dataset"]["anchor_rel_tolerance"]
+    assert rel_diff(5450.0, 5413.13) > CFG["dataset"]["anchor_rel_tolerance"]

@@ -178,6 +178,11 @@ def run_ingest(xlsx: str, cfg: dict, env: dict | None = None, idx_http_factory=N
                     why_rebase = (f"newest source print on/before {last} is {b_date}, and the stored level changed since then: "
                                   f"chaining would double count that move (need a source print for {last})")
         if why_rebase:
+            if rebase_ok and after.empty and not before.empty:
+                # The source simply has not published the last stored day yet (MPOC lags 1-2 days). Nothing new to chain this run:
+                # treat as 'no new print' (tail carry rules apply, bounded by tail_carry_days) instead of failing / writing NA.
+                diag["waiting_for_source"] = f"newest source print {before.index[-1]}, need one for {last} or later"
+                return "OK", "", diag, mode, None
             if not rebase_ok or after.empty:
                 return "FAILED_MISSING", why_rebase, diag, mode, None
             base = float(after.iloc[0])          # first new print repeats the last stored level, chain continues from there
