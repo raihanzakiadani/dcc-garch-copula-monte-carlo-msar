@@ -1,15 +1,17 @@
 name: pipeline
 
-# DAILY small update (every weekday's data) + FULL re-estimation on Friday.
+# DAILY small update (every weekday's data) + weekly FULL re-estimation with the week's close (Friday data).
 #
 # Schedule (GitHub cron is UTC and BEST-EFFORT: this repo measured runs starting 5-12 h late, and GitHub may drop runs at busy
 # times, especially at minute :00). Hence two odd-minute crons; every run is idempotent:
-#   23 2 * * 1-6   = 09:23 WIB Mon-Sat  main run: US/London closes of the previous day are final from 08:00 WIB, so each morning
-#                                         brings the previous weekday (Saturday brings Friday)
-#   47 11 * * 1-5  = 18:47 WIB Mon-Fri  backup: catches a dropped/failed morning run; otherwise UP_TO_DATE and exits in ~2 min
+#   37 23 * * 1-5  = 06:37 WIB Tue-Sat  main run: computed overnight, model ready in the morning. A weekday row needs ALL closes of
+#                                         that day: IDX 16:00 WIB, but USDIDR/Brent/gold/coal/CPO/nickel close between 00:00 and
+#                                         05:00 WIB (gold 17:00 New York), final from 06:30 WIB -> each run brings the previous weekday
+#   37 9 * * 1-6   = 16:37 WIB Mon-Sat  backup: catches a dropped/late morning run; otherwise UP_TO_DATE and exits in ~2 min
 #                                         (no R install, nothing published)
-# Friday (WIB date of the actual start): the DAILY job runs first, then the sharded FULL jobs (prepare -> joint -> shards -> merge),
-# at most once per Friday (scripts/plan_mode.py reads the last FULL from the published manifest).
+# Saturday (WIB date of the actual start) = the run that brings FRIDAY's close: the DAILY job runs first, then the sharded FULL
+# jobs (prepare -> joint -> shards -> merge), at most once per Saturday (config full_pipeline_weekday_wib=6;
+# scripts/plan_mode.py reads the last FULL from the published manifest).
 #
 # FULL strategies (repository variables; defaults in config/pipeline.json "full"):
 #   FULL_SHARDS=N (2..100)  FULL split per stock into N short hosted jobs (each < 6 h). Default: full.default_shards
@@ -17,8 +19,8 @@ name: pipeline
 #   FULL_RUNNER_LABEL=...   FULL as ONE job on your self-hosted runner instead (used only when FULL_SHARDS resolves to 0)
 on:
   schedule:
-    - cron: "23 2 * * 1-6"
-    - cron: "47 11 * * 1-5"
+    - cron: "37 23 * * 1-5"
+    - cron: "37 9 * * 1-6"
   workflow_dispatch:
     inputs:
       mode:
@@ -160,7 +162,7 @@ jobs:
 
   # ------------------------------------------------------------------------------------------------
   # Sharded FULL: prepare -> joint -> N x shard -> merge   (every job on a hosted runner, each < 6 h)
-  # On a scheduled Friday it starts AFTER the DAILY job (whatever its result: FULL is also the cure when DAILY cannot update models).
+  # On the scheduled FULL day (Saturday WIB) it starts AFTER the DAILY job (whatever its result: FULL is also the cure when DAILY cannot update models).
   # ------------------------------------------------------------------------------------------------
   prepare:
     needs: [plan, run]

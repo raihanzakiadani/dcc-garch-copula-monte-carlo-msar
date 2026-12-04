@@ -3,15 +3,16 @@
 scheduled runs hours late (this repo measured 5-12 h in Oct-Dec 2026), so only the WIB date of the actual start counts.
 
 strategy (what the jobs do):
-  daily          DAILY small update only (ingest + DAILY regime filtering + publish), one hosted job          [Mon-Thu, Sat; Friday once FULL is done]
-  daily+sharded  Friday: the DAILY job runs FIRST (the daily data update is never skipped), THEN the FULL re-estimation
+  daily          DAILY small update only (ingest + DAILY regime filtering + publish), one hosted job          [other days; FULL day once FULL is done]
+  daily+sharded  FULL day: the DAILY job runs FIRST (the daily data update is never skipped), THEN the FULL re-estimation
                  split into joint + N shard jobs + merge on GitHub-hosted runners (each job < 6 h)
   sharded        manual FULL (workflow_dispatch mode=FULL): only the sharded FULL jobs
   monolith       FULL in ONE job on a self-hosted runner (FULL_RUNNER_LABEL, limit 5 days) or, if explicitly accepted, hosted
-  skipped        Friday FULL not possible (no shards, no runner) -> DAILY runs and the Summary says "FULL SKIPPED"
+  skipped        scheduled FULL not possible (no shards, no runner) -> DAILY runs and the Summary says "FULL SKIPPED"
 
-FULL runs at most once per WIB Friday: when the published manifest says the last FULL already happened today, a second
-(backup) Friday run is DAILY only.
+FULL runs at most once per FULL day (config full_pipeline_weekday_wib, default Saturday WIB = the run that brings
+Friday's close): when the published manifest says the last FULL already happened today, a second
+(backup) run that day is DAILY only.
 """
 import datetime as dt, json, os, re, sys
 from pathlib import Path
@@ -48,7 +49,7 @@ def plan(event, inputs, now, repo, expected_repo, ref, default_branch, full_week
         want_full = wd == full_weekday
         if want_full and last_full_date == wib_now.date():
             want_full = False
-            reasons.append(f"FULL already ran today ({last_full_date}); this Friday run is DAILY only")
+            reasons.append(f"FULL already ran today ({last_full_date}); this backup run is DAILY only")
         manual_full = False
     else:
         mode_in = (inputs.get("mode") or "DAILY").upper()
@@ -99,7 +100,7 @@ if __name__ == "__main__":
     expected = e.get("EXPECTED_REPOSITORY", "").strip() or cfg.get("repository", "")
     r = plan(e["GITHUB_EVENT_NAME"], inputs, dt.datetime.now(dt.timezone.utc), e["GITHUB_REPOSITORY"], expected,
              e.get("GITHUB_REF_NAME", ""), e.get("DEFAULT_BRANCH", "main"),
-             full_weekday=int(cfg.get("full_pipeline_weekday_wib", 5)),
+             full_weekday=int(cfg.get("full_pipeline_weekday_wib", 6)),
              full_runner=e.get("FULL_RUNNER_LABEL", "").strip(), allow_hosted_full=e.get("ALLOW_FULL_ON_HOSTED", "").lower() == "true",
              runner=e.get("RUNNER_LABEL", "").strip() or "ubuntu-24.04", full_shards=shards,
              last_full_date=version_wib_date(e.get("LAST_FULL_VERSION", "")))

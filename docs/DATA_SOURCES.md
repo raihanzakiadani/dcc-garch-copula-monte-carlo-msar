@@ -32,7 +32,7 @@ Anda menyatakan sudah punya izin; mohon pastikan juga untuk redistribusi data le
 Riwayat `raw_data.xlsx` tidak punya satu pun sel kosong: nilai hilang berupa teks literal `NA`. Baris baru mengikuti itu.
 
 Pengisian gap: ingestion membuat satu baris untuk **setiap hari kerja** dari hari setelah tanggal data terakhir sampai hari kerja terakhir yang sudah final
-(sumber AS/London final ±08.00 WIB esok hari). Batas satu kali jalan: `dataset.max_catchup_days` (45 hari); batas nyata tiap sumber adalah panjang riwayat
+(sumber AS/London final 06.30 WIB esok hari). Batas satu kali jalan: `dataset.max_catchup_days` (45 hari); batas nyata tiap sumber adalah panjang riwayat
 yang ditampilkannya (Investing ±22 hari bursa, MPOC ±10, Westmetall ratusan, feed Yahoo-Sheet 3 bulan, PHEI 2 hari).
 Jika riwayat sumber tidak mencapai tanggal data terakhir Anda, sambungan ditolak (tidak ditebak) dan sel menjadi `NA`.
 

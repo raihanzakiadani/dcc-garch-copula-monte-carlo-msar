@@ -15,6 +15,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from openpyxl import load_workbook
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -216,3 +217,25 @@ def test_idx_anchor_tolerates_vendor_rounding_of_the_last_digit():
     from ingest.merge import rel_diff
     assert rel_diff(5413.14, 5413.13) <= CFG["dataset"]["anchor_rel_tolerance"]
     assert rel_diff(5450.0, 5413.13) > CFG["dataset"]["anchor_rel_tolerance"]
+
+
+def test_morning_run_brings_every_close_of_the_previous_weekday():
+    """Owner request (5 Dec 2026): compute overnight, model ready in the morning. The 06:37 WIB run must finalise the previous
+    weekday for EVERY required column (no column may push the row to the next day), and a 16:37 WIB run cannot finalise today."""
+    from ingest.run_ingest import eligible_date
+    lags = [sp["final_lag_hours_wib"] for sp in CFG["instruments"].values() if sp.get("required")]
+    sat_0637 = dt.datetime(2026, 12, 5, 6, 37, tzinfo=ZoneInfo("Asia/Jakarta"))
+    assert min(eligible_date(sat_0637, l) for l in lags) == dt.date(2026, 12, 4)          # Friday's row, complete
+    fri_1637 = dt.datetime(2026, 12, 4, 16, 37, tzinfo=ZoneInfo("Asia/Jakarta"))
+    assert min(eligible_date(fri_1637, l) for l in lags) == dt.date(2026, 12, 3)
+
+
+def test_full_runs_on_the_saturday_run_that_brings_fridays_close():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from plan_mode import plan
+    assert CFG["full_pipeline_weekday_wib"] == 6
+    P = dict(repo="me/x", expected_repo="me/x", ref="main", default_branch="main", full_shards=36, full_weekday=6)
+    sat = dt.datetime(2026, 12, 4, 23, 37, tzinfo=dt.timezone.utc)           # 06:37 WIB Saturday
+    assert plan("schedule", {}, sat, **P)["strategy"] == "daily+sharded"
+    assert plan("schedule", {}, sat - dt.timedelta(days=1), **P)["strategy"] == "daily"
+    assert plan("schedule", {}, sat + dt.timedelta(hours=10), **P, last_full_date=dt.date(2026, 12, 5))["strategy"] == "daily"

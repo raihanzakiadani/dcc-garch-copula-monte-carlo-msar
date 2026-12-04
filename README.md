@@ -1,7 +1,7 @@
 # IDX risk pipeline - otomatisasi GitHub Actions + Shiny tanpa republish
 
-Pipeline harian (Senin-Sabtu 09.23 WIB, cadangan 18.47 WIB) yang mengambil data, memvalidasi, memperbarui `raw_data.xlsx`, menjalankan
-model (DAILY incremental setiap hari, FULL setiap Jumat), lalu menerbitkan satu paket artefak versi-bertanda yang diikuti
+Pipeline harian (Selasa-Sabtu 06.37 WIB, cadangan 16.37 WIB) yang mengambil data, memvalidasi, memperbarui `raw_data.xlsx`, menjalankan
+model (DAILY incremental setiap hari, FULL tiap minggu dengan close Jumat, jalan Sabtu 06.37 WIB), lalu menerbitkan satu paket artefak versi-bertanda yang diikuti
 dashboard Shiny **tanpa republish**.
 
 > **Audit Desember 2026:** `docs/AUDIT_2026-12.md` menjelaskan kenapa sejak 14 Okt tidak ada update otomatis, data yang salah,
@@ -18,7 +18,7 @@ flowchart LR
     I -->|FAILED| X[STOP - produksi tidak berubah]
     I --> M{mode}
     M -->|DAILY| H[Hybrid daily filtering - parameter tetap]
-    M -->|FULL Jumat| Q[joint -> N shard saham -> merge via Hybrid FULL]
+    M -->|FULL Sabtu pagi (close Jumat)| Q[joint -> N shard saham -> merge via Hybrid FULL]
     H -->|validasi gagal| Q
     H --> V[validasi artefak memakai validator dashboard]
     Q --> V
@@ -91,12 +91,14 @@ berstatus FAILED sampai Anda mengisinya, tidak pernah diisi tebakan.
    `GITHUB_TOKEN` otomatis. Opsional `PROXY_URL` bila IP GitHub diblokir sumber.
 5. Run pertama tidak butuh FULL: `seed/` berisi `raw_data.xlsx` Anda (sampai 3 Des 2026) dan model RDS Anda. Jadwal berikutnya
    langsung menerbitkan data harian. Untuk mencoba tanpa menerbitkan: **Actions → pipeline → Run workflow**, `mode=DAILY`, `dry_run=true`.
-6. FULL pertama berjalan otomatis Jumat berikutnya (atau manual `mode=FULL`, `dry_run=false`).
+6. FULL pertama berjalan otomatis Sabtu pagi berikutnya (atau manual `mode=FULL`, `dry_run=false`).
 7. Jadwal (UTC di file, WIB di bawah). GitHub menunda run terjadwal (di repo ini terukur 5-12 jam) dan kadang membuangnya, jadi:
-   - `23 2 * * 1-6` = **09.23 WIB Senin-Sabtu**: run utama. Sumber AS/London final ±08.00 WIB, jadi tiap pagi membawa hari kerja
-     kemarin (Sabtu membawa Jumat).
-   - `47 11 * * 1-5` = **18.47 WIB Senin-Jumat**: cadangan bila run pagi hilang; biasanya `UP_TO_DATE` dan selesai ±2 menit (tanpa R).
-   - **Jumat** (hari WIB saat run benar-benar mulai): DAILY jalan dulu, lalu FULL terpecah (36 shard, maks. 20 paralel), maksimal sekali per Jumat.
+   - `37 23 * * 1-5` = **06.37 WIB Selasa-Sabtu**: run utama, dihitung dini hari sehingga model siap pagi. Satu baris tanggal baru
+     ditulis kalau SEMUA close hari itu sudah final: IDX 16.00 WIB, tetapi USDIDR, Brent, emas, batu bara, CPO, dan nikel baru close
+     antara 00.00 dan 05.00 WIB (emas 17.00 New York). Karena itu run 06.37 membawa hari kerja kemarin secara lengkap (Sabtu membawa Jumat).
+   - `37 9 * * 1-6` = **16.37 WIB Senin-Sabtu**: cadangan bila run pagi hilang atau telat; biasanya `UP_TO_DATE` dan selesai ±2 menit (tanpa R).
+   - **Sabtu** (hari WIB saat run benar-benar mulai, yaitu run yang membawa close Jumat): DAILY jalan dulu, lalu FULL terpecah
+     (36 shard, maks. 20 paralel), maksimal sekali per Sabtu. Ubah hari lewat `full_pipeline_weekday_wib` di `config/pipeline.json` (5 = Jumat).
    - `keepalive` (Minggu): mengaktifkan ulang jadwal agar GitHub tidak mematikannya setelah 60 hari tanpa commit.
    - `phei-capture` 19.37 WIB: cadangan penangkapan PHEI.
 

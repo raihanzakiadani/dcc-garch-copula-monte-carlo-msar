@@ -20,7 +20,7 @@ plan -> prepare (state + PHEI + ingest) -> joint (data prep + ARMA-GARCH makro +
 ## Mengaktifkan
 Aktif secara default sejak Des 2026: `config/pipeline.json` → `full.default_shards` = 36 (±2 saham per shard), `full.max_parallel` = 20.
 Override tanpa mengubah kode: Repo → Settings → Secrets and variables → Actions → **Variables**: `FULL_SHARDS` (2–100), `FULL_MAX_PARALLEL`.
-Pada Jumat terjadwal, FULL dimulai **setelah** job DAILY (data harian tidak pernah terlewat) dan paling banyak sekali per Jumat.
+Pada hari FULL terjadwal (Sabtu WIB, run yang membawa close Jumat), FULL dimulai **setelah** job DAILY (data harian tidak pernah terlewat) dan paling banyak sekali per hari itu.
 
 ## Kalibrasi (WAJIB sebelum dijadwalkan)
 Waktu per saham belum pernah saya ukur. Lakukan:
@@ -38,14 +38,14 @@ Waktu per saham belum pernah saya ukur. Lakukan:
 - Spesifikasi core/RAM runner hosted untuk akun Anda belum saya verifikasi (pipeline memakai semua core; memori naik per core).
 - Selama satu run FULL berjalan (jam-jam), workflow lain (DAILY esok hari, rollback) menunggu antrean karena grup `pipeline-prod`.
 - **DAILY tidak pernah memulai FULL sendiri** di runner hosted: jika model tidak ada/rusak atau validasi historis gagal, ia berstatus FAILED
-  dengan pesan "FULL REQUIRED"; jalankan workflow manual `mode=FULL` (atau tunggu Jumat).
+  dengan pesan "FULL REQUIRED"; jalankan workflow manual `mode=FULL` (atau tunggu Sabtu pagi).
 
 ## Alternatif
 | Pilihan | Catatan |
 |---|---|
 | `FULL_RUNNER_LABEL` (self-hosted) | FULL satu job, tanpa kuota menit, batas 5 hari; butuh mesin Ubuntu 24.04 + Docker + sudo tanpa password. |
 | `ALLOW_FULL_ON_HOSTED=true` | Hanya jika terbukti selesai <6 jam di satu job. |
-| Tanpa ketiganya | Jumat menjalankan DAILY dan Summary menulis "FULL SKIPPED". |
+| Tanpa ketiganya | Hari FULL menjalankan DAILY dan Summary menulis "FULL SKIPPED". |
 
 ## Belum terbukti
 Eksekusi nyata tahap `joint`/`stocks`/`merge` pada model Anda tidak bisa saya jalankan (paket `rugarch`, `rmgarch`, `copula` tidak terpasang

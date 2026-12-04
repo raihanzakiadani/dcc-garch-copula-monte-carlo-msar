@@ -63,7 +63,7 @@ def test_every_job_with_flaresolverr_waits_for_it():
 def test_schedule_is_robust_against_github_cron_delays_and_drops():
     d = yaml.safe_load(WF)
     crons = [c["cron"] for c in d[True]["schedule"]]                       # PyYAML reads the key 'on' as True
-    assert crons == ["23 2 * * 1-6", "47 11 * * 1-5"]
+    assert crons == ["37 23 * * 1-5", "37 9 * * 1-6"]
     for c in crons + [c["cron"] for c in yaml.safe_load((ROOT / ".github/workflows/phei-capture.yml").read_text())[True]["schedule"]]:
         assert c.split()[0] not in ("0", "00", "30"), c                     # GitHub drops/delays most at :00 / :30
 
