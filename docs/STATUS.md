@@ -1,5 +1,14 @@
 # STATUS - apa yang sudah terbukti, apa yang belum
 
+## 0. Desember 2026 (lihat `docs/AUDIT_2026-12.md`)
+- Penyebab tidak ada update sejak 14 Okt: variable `EXPECTED_REPOSITORY` tidak ada (plan gagal setiap hari), script shell tidak executable,
+  belum ada model di Releases, FULL tidak pernah aktif. Semua diperbaiki; seed = `raw_data.xlsx` + model RDS Anda.
+- Teruji lokal: seluruh pytest + tes R; `R/run_pipeline.R` DAILY dijalankan pada **model asli Anda + data asli Anda sampai 3 Des**:
+  DAILY menolak 67 saham (data 1-16 Okt direvisi setelah estimasi) lalu menerbitkan data saja (PARTIAL_SUCCESS, `models_updated=false`), bundel tervalidasi.
+- Belum: run live di GitHub (sumber diblokir dari sandbox), FULL 36 shard sampai selesai.
+
+Bagian di bawah ini adalah catatan Oktober 2026 dan dipertahankan sebagai riwayat.
+
 ## 1. Audit (bukti di docs/*.diff dan temuan di bawah)
 - ZIP lama: hanya IDX/Google Finance/KSEI; jalur IDX butuh `curl_cffi` + FlareSolverr (Docker) dan `runs-on: self-hosted`. Tidak ada obligasi/makro.
 - `raw_data.xlsx`: 81 kolom (ticker Bloomberg), seluruh hari kerja ada sejak 2023 (0 hilang), libur bursa = nilai carry-forward. Ada blok duplikat

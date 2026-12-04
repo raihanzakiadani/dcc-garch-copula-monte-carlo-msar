@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   rollback:
-    if: vars.EXPECTED_REPOSITORY == github.repository
+    if: github.repository == (vars.EXPECTED_REPOSITORY || 'raihanzakiadani/dcc-garch-copula-monte-carlo-msar')
     runs-on: ubuntu-24.04
     env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
     steps:

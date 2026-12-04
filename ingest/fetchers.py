@@ -22,11 +22,12 @@ def _westmetall(col, spec, ctx):
 
 def _investing(col, spec, ctx):
     """Main URL first, then optional fallbacks (other Investing domain/locale). The definition check in run_ingest still guards the series."""
-    tries = [(spec["url"], spec.get("decimal", "."))] + [(f["url"], f.get("decimal", ".")) for f in spec.get("fallbacks", [])]
+    tries = [(spec["url"], spec.get("decimal", "."), spec.get("date_order"))] + \
+            [(f["url"], f.get("decimal", "."), f.get("date_order")) for f in spec.get("fallbacks", [])]
     errs = []
-    for url, dec in tries:
+    for url, dec, order in tries:
         try:
-            return web.parse_investing(ctx["http"].get_text(url), dec)
+            return web.parse_investing(ctx["http"].get_text(url), dec, order)
         except ProviderError as e:
             errs.append(str(e)[:100])
     raise ProviderError(" | ".join(errs))

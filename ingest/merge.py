@@ -67,15 +67,79 @@ def read_state(path: str | os.PathLike, dedupe_policy: str = "last") -> dict:
     return {"header": header, "by_date": by_date, "last_date": max(by_date), "n_rows": n_rows, "n_dup": n_dup}
 
 
-def append_rows(path: str | os.PathLike, rows: list[tuple[dt.date, dict]]) -> int:
-    """Append rows at the bottom of the first sheet. Skips dates already present (idempotent)."""
+# House format of raw_data.xlsx (the user's own file, Dec 2026): real Excel date cells shown as dd/mm/yyyy,
+# real numeric cells in "General" format (Excel shows the decimal separator of the user's locale - never text),
+# missing values = the literal text "NA".
+DATE_NUMBER_FORMAT = "dd/mm/yyyy"
+VALUE_NUMBER_FORMAT = "General"
+
+
+def _numeric_text(v):
+    """'6121.70' (a number typed/pasted as text) -> 6121.7 ; anything else -> None."""
+    if isinstance(v, str):
+        s = v.strip()
+        if re.fullmatch(r"[+-]?\d+(\.\d+)?", s):
+            return float(s) if "." in s else int(s)
+    return None
+
+
+def normalize_sheet(ws, date_format: str = DATE_NUMBER_FORMAT) -> dict:
+    """Make every row look like the house format: date cells as datetime + date_format, numbers stored as numbers,
+    empty value cells -> "NA". Values are never changed, only their cell type/format."""
+    n_fmt = n_txt = n_empty = 0
+    for row in ws.iter_rows(min_row=2):
+        if not row or row[0].value is None:
+            continue
+        c0 = row[0]
+        if isinstance(c0.value, dt.date) and not isinstance(c0.value, dt.datetime):
+            c0.value = dt.datetime(c0.value.year, c0.value.month, c0.value.day)
+        if isinstance(c0.value, dt.datetime) and c0.number_format != date_format:
+            c0.number_format = date_format
+            n_fmt += 1
+        for c in row[1:]:
+            num = _numeric_text(c.value)
+            if num is not None:
+                c.value = num
+                n_txt += 1
+            elif c.value is None:
+                c.value = NA_TEXT
+                n_empty += 1
+            if c.number_format != VALUE_NUMBER_FORMAT and not isinstance(c.value, str):
+                c.number_format = VALUE_NUMBER_FORMAT
+    return {"date_format_fixed": n_fmt, "text_numbers_fixed": n_txt, "empty_to_NA": n_empty}
+
+
+def history_decimals(by_date: dict, cols: list, n_rows: int = 60, cap: int = 6) -> dict:
+    """Decimals each column uses in its most recent stored values (e.g. JCI 2, IBPRCPI 4, stocks 0).
+    New values are rounded to this so they look exactly like the rows typed from Bloomberg (no 4204.421377145442)."""
+    dates = sorted(by_date)[-n_rows:]
+    out = {}
+    for c in cols:
+        best = 0
+        for d in dates:
+            v = by_date[d].get(c)
+            if v is None:
+                continue
+            r = repr(float(v))
+            if "e" in r or "E" in r:
+                continue
+            frac = r.split(".")[1] if "." in r else ""
+            frac = "" if frac == "0" else frac
+            best = max(best, len(frac))
+        out[c] = min(best, cap)
+    return out
+
+
+def append_rows(path: str | os.PathLike, rows: list[tuple[dt.date, dict]], date_format: str = DATE_NUMBER_FORMAT) -> int:
+    """Append rows at the bottom of the first sheet. Skips dates already present (idempotent).
+    Every row (old and new) is written in the house format (see normalize_sheet)."""
     if not rows:
         return 0
     wb = load_workbook(path)
     ws = wb.worksheets[0]
     header = [c.value for c in ws[1]]
     existing = {_to_date(r[0].value) for r in ws.iter_rows(min_row=2) if r and r[0].value is not None}
-    last_fmt = ws.cell(row=ws.max_row, column=1).number_format
+    normalize_sheet(ws, date_format)
     n = 0
     for d, vals in rows:
         if d in existing:
@@ -83,7 +147,7 @@ def append_rows(path: str | os.PathLike, rows: list[tuple[dt.date, dict]]) -> in
         # House convention of raw_data.xlsx: a missing value is the literal text "NA" (history has 0 truly empty cells).
         out = [dt.datetime(d.year, d.month, d.day)] + [NA_TEXT if _is_missing(vals.get(h)) else vals.get(h) for h in header[1:]]
         ws.append(out)
-        ws.cell(row=ws.max_row, column=1).number_format = last_fmt
+        ws.cell(row=ws.max_row, column=1).number_format = date_format
         existing.add(d)
         n += 1
     tmp = Path(tempfile.mkstemp(suffix=".xlsx", dir=str(Path(path).parent))[1])

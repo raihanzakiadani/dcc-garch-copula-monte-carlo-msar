@@ -99,8 +99,13 @@ def cmd_fetch(a):
         if not Path(a.seed).exists():
             raise SystemExit("ERROR: no data-latest release and no seed file")
         shutil.copy2(a.seed, work / "raw_data.xlsx")
-        info.update(source="seed")
-        print("NOTE: first run - seeded from", a.seed, "(no models: DAILY will fall back to FULL, recorded)")
+        seeded = []
+        for f in ("All_Markov_Models.rds", "JointDistribution_Model.rds"):      # models estimated by the user (seed/), if shipped
+            p = Path(a.seed).with_name(f)
+            if p.exists():
+                shutil.copy2(p, work / f); seeded.append(f)
+        info.update(source="seed", seed_models=seeded)
+        print("NOTE: first run - seeded from", a.seed, "+", seeded or "NO models (DAILY will report FULL REQUIRED)")
     if exists(a.repo, PHEI_TAG):
         try:
             download(a.repo, PHEI_TAG, "phei_history.csv", work)

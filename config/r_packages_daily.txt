@@ -1,0 +1,7 @@
+# DAILY job only (Hybrid DAILY filtering + orchestration + bundle). The FULL jobs install config/r_packages.txt.
+readxl
+openxlsx
+numDeriv
+Matrix
+jsonlite
+digest

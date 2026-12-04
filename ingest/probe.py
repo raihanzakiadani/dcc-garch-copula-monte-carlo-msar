@@ -72,17 +72,22 @@ def probe(cfg: dict, header: list[str], env, idx_http_factory, web_client, regis
 
     # ---- web sources through the registry ----
     ctx = {"env": env, "http": web_client, "phei_store": None, "now": now}
+    jobs = []
     for c in cols:
         sp = inst.get(c)
         if not sp or sp["provider"] in ("idx_index", "idx_stock"):
             continue
+        jobs.append((c, sp))
+        base_sp = {k: v for k, v in sp.items() if k not in ("alternates", "fallbacks", "url", "csv_url_env", "column", "symbol")}
+        jobs += [(f"{c} (alternate {i})", {**base_sp, **alt, "_col": c}) for i, alt in enumerate(sp.get("alternates", []), start=1)]
+    for c, sp in jobs:
         try:
             if sp["provider"] == "phei":
                 p = parse_phei(web_client.get_text("https://www.phei.co.id/en-us/Data/Bond-Indexes"), sp.get("row_name", "INDOBeX Government Clean Price"))
                 out.append({"source": c, "provider": "phei", "ok": True, "rows": 2, "last_date": str(p["date"]), "last_value": p["last"], "note": f"previous={p['previous']} (page shows ONE day only)",
                             "gap": "n/a: one day by design, captured daily (seed/phei_history.csv + capture)"})
                 continue
-            s = registry[sp["provider"]](c, sp, ctx)
+            s = registry[sp["provider"]](sp.get("_col", c), sp, ctx)
             gap = ""
             if last_date is not None:
                 gap = (f"OK: history reaches back to {s.index.min()}" if s.index.min() <= last_date

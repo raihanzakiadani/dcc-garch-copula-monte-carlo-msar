@@ -56,7 +56,8 @@ def test_probe_reports_flaresolverr_down_and_empty_secret_clearly():
     rows = probe(T.CFG, HEADER, {}, lambda: T.FakeIdx(idx_days_all()), Web(), None, NOW, flare_check=lambda: (False, "not reachable (URLError)"))
     by = {r["source"]: r for r in rows}
     assert by["FlareSolverr service"]["ok"] is False and "not reachable" in by["FlareSolverr service"]["error"]
-    assert "SRC_YAHOO_SHEET_CSV is EMPTY" in by["USDIDR BGN Curncy"]["error"] and "Secrets* tab" in by["USDIDR BGN Curncy"]["error"]
+    for src in ("CO1 Comdty", "USDIDR BGN Curncy (alternate 1)"):                 # Yahoo sheet feed: CO1 main, USDIDR last alternate
+        assert "SRC_YAHOO_SHEET_CSV is EMPTY" in by[src]["error"] and "Secrets* tab" in by[src]["error"]
 
 
 def test_probe_shows_whether_each_source_can_bridge_the_gap():

@@ -13,6 +13,8 @@ library(methods)
 
 
 DEFAULT_ROOT_DIR <- getwd()
+# [DEC-2026 FORMAT] Excel downloads show dates like raw_data.xlsx (dd/mm/yyyy; openxlsx default was mm/dd/yyyy).
+options(openxlsx.dateFormat = "dd/mm/yyyy", openxlsx.datetimeFormat = "dd/mm/yyyy hh:mm:ss")
 
 # [REFACTOR-DATA-RETRIEVAL] data now follows the latest published bundle (GitHub Releases) - see app_retrieval.R.
 # Without DATA_REPO set the app behaves exactly as before (loads files from its own folder).
@@ -3854,6 +3856,22 @@ server <- function(input, output, session) {
   
   observeEvent(input$btn_retry_load, {
     attempt_load_root(resolve_data_root(DEFAULT_ROOT_DIR))
+  })
+  
+  # [DEC-2026 AUTO-REFRESH] An OPEN session also picks up the daily update: every DATA_REFRESH_SECONDS (default 300) it asks
+  # resolve_data_root() (cheap: the pointer is cached for that long) and reloads only when a NEW verified version arrived.
+  .refresh_ms <- max(60, suppressWarnings(as.numeric(Sys.getenv("DATA_REFRESH_SECONDS", "300"))), na.rm = TRUE) * 1000
+  observe({
+    invalidateLater(.refresh_ms, session)
+    new_root <- isolate(tryCatch(resolve_data_root(DEFAULT_ROOT_DIR), error = function(e) NULL))
+    if (is.null(new_root) || identical(normalizePath(new_root, mustWork = FALSE), normalizePath(isolate(rv$root_dir), mustWork = FALSE))) return()
+    old_root <- isolate(rv$root_dir); was_loaded <- isTRUE(isolate(rv$loaded))
+    if (!isTRUE(isolate(attempt_load_root(new_root)))) {
+      if (was_loaded) isolate(attempt_load_root(old_root))          # never break a working session: keep the previous data
+    } else {
+      showNotification(paste0("Data terbaru dimuat (tanggal data terakhir: ",
+                              format(isolate(rv$latest_date), "%d/%m/%Y"), ")."), type = "message", duration = 8)
+    }
   })
   
   observeEvent(input$app_nav_click, {

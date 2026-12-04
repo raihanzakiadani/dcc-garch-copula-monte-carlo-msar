@@ -18,8 +18,9 @@ plan -> prepare (state + PHEI + ingest) -> joint (data prep + ARMA-GARCH makro +
 - Saham yang gagal sendiri (NULL) diperlakukan seperti pipeline asli; `merge` gagal bila >10% saham sebelumnya hilang.
 
 ## Mengaktifkan
-Repo → Settings → Secrets and variables → Actions → **Variables**: `FULL_SHARDS` = jumlah shard (2–100). Opsional `FULL_MAX_PARALLEL`
-(default 20) untuk membatasi job paralel sesuai batas concurrency akun Anda.
+Aktif secara default sejak Des 2026: `config/pipeline.json` → `full.default_shards` = 36 (±2 saham per shard), `full.max_parallel` = 20.
+Override tanpa mengubah kode: Repo → Settings → Secrets and variables → Actions → **Variables**: `FULL_SHARDS` (2–100), `FULL_MAX_PARALLEL`.
+Pada Jumat terjadwal, FULL dimulai **setelah** job DAILY (data harian tidak pernah terlewat) dan paling banyak sekali per Jumat.
 
 ## Kalibrasi (WAJIB sebelum dijadwalkan)
 Waktu per saham belum pernah saya ukur. Lakukan:

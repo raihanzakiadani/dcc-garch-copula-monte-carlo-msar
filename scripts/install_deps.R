@@ -6,8 +6,9 @@
 root <- Sys.getenv("REPO_ROOT", getwd())
 snap <- Sys.getenv("CRAN_SNAPSHOT_DATE", trimws(readLines(file.path(root, "config", "r_snapshot.txt"), warn = FALSE)[1]))
 repo <- sprintf("https://packagemanager.posit.co/cran/__linux__/noble/%s", snap)
-pk <- trimws(readLines(file.path(root, "config", "r_packages.txt"), warn = FALSE)); pk <- pk[nzchar(pk) & !startsWith(pk, "#")]
-if (file.exists(file.path(root, "renv.lock"))) {
+pk_file <- Sys.getenv("R_PACKAGES_FILE", file.path(root, "config", "r_packages.txt"))     # config/r_packages_daily.txt for the light DAILY job
+pk <- trimws(readLines(pk_file, warn = FALSE)); pk <- pk[nzchar(pk) & !startsWith(pk, "#")]
+if (file.exists(file.path(root, "renv.lock")) && !grepl("daily", basename(pk_file))) {
   install.packages("renv", repos = repo); renv::restore(lockfile = file.path(root, "renv.lock"), prompt = FALSE)
 } else {
   options(repos = c(CRAN = repo), Ncpus = max(1L, parallel::detectCores()))

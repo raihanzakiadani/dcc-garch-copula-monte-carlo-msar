@@ -8,7 +8,8 @@ GS = (ROOT / "apps_script/yahoo_feed.gs").read_text()
 def test_apps_script_column_labels_equal_bloomberg_column_names():
     pairs = re.findall(r"\{col: '([^']+)',\s*symbol: '([^']+)'\}", GS)
     labels = {c for c, _ in pairs}
-    in_cfg = {k for k, v in CFG["instruments"].items() if v.get("csv_url_env") == "SRC_YAHOO_SHEET_CSV"}
+    in_cfg = {k for k, v in CFG["instruments"].items()
+              if v.get("csv_url_env") == "SRC_YAHOO_SHEET_CSV" or any(a.get("csv_url_env") == "SRC_YAHOO_SHEET_CSV" for a in v.get("alternates", []))}
     assert labels == in_cfg == {"USDIDR BGN Curncy", "CO1 Comdty"}
     assert dict(pairs) == {"USDIDR BGN Curncy": "IDR=X", "CO1 Comdty": "BZ=F"}
 

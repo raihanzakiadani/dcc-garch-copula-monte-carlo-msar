@@ -58,3 +58,42 @@ def test_every_job_with_flaresolverr_waits_for_it():
         for name, job in d["jobs"].items():
             if "flaresolverr" in (job.get("services") or {}):
                 assert "scripts/wait_flaresolverr.sh" in str(job["steps"]), f"{Path(f).name}:{name}"
+
+
+def test_schedule_is_robust_against_github_cron_delays_and_drops():
+    d = yaml.safe_load(WF)
+    crons = [c["cron"] for c in d[True]["schedule"]]                       # PyYAML reads the key 'on' as True
+    assert crons == ["23 2 * * 1-6", "47 11 * * 1-5"]
+    for c in crons + [c["cron"] for c in yaml.safe_load((ROOT / ".github/workflows/phei-capture.yml").read_text())[True]["schedule"]]:
+        assert c.split()[0] not in ("0", "00", "30"), c                     # GitHub drops/delays most at :00 / :30
+
+
+def test_friday_full_runs_after_daily_and_daily_always_runs():
+    jobs = yaml.safe_load(WF)["jobs"]
+    assert set(jobs["prepare"]["needs"]) == {"plan", "run"} and "!cancelled()" in jobs["prepare"]["if"]
+    assert "needs.prepare.result == 'success'" in jobs["joint"]["if"] and "needs.joint.result == 'success'" in jobs["shards"]["if"]
+    assert "needs.shards.result == 'success'" in jobs["merge"]["if"]
+    assert "run_job == 'true'" in jobs["run"]["if"]
+
+
+def test_up_to_date_run_skips_r_and_publish():
+    steps = yaml.safe_load(WF)["jobs"]["run"]["steps"]
+    gated = [s for s in steps if s.get("uses") == "./.github/actions/setup-env" or "ci_steps.sh model" in str(s.get("run")) or "ci_steps.sh publish" in str(s.get("run"))]
+    assert len(gated) == 3 and all(s.get("if") == "steps.need.outputs.model == 'true'" for s in gated)
+
+
+def test_keepalive_reenables_schedules_and_no_workflow_depends_on_a_missing_variable():
+    k = yaml.safe_load((ROOT / ".github/workflows/keepalive.yml").read_text())
+    assert k["permissions"] == {"actions": "write"} and "/enable" in str(k["jobs"]["keepalive"]["steps"])
+    for f in (ROOT / ".github/workflows").glob("*.yml"):
+        assert "if: vars.EXPECTED_REPOSITORY == github.repository" not in f.read_text(), f.name
+
+
+def test_shell_scripts_are_executable_and_called_through_bash():
+    import os
+    for f in ("scripts/ci_steps.sh", "scripts/ci_run.sh", "scripts/wait_flaresolverr.sh"):
+        assert os.access(ROOT / f, os.X_OK), f
+    for f in (ROOT / ".github/workflows").glob("*.yml"):
+        for line in f.read_text().splitlines():
+            if "scripts/ci_" in line and "run:" in line:
+                assert "bash scripts/" in line, (f.name, line)

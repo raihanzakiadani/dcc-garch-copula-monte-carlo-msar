@@ -1,26 +1,45 @@
-"""One-off: remove duplicate dates from raw_data.xlsx (policy: keep the LAST occurrence = later paste supersedes).
-Only deletes rows; every other cell (including literal 'NA' text) is left exactly as it was.
-  python scripts/clean_raw_data.py seed/raw_data.xlsx --report docs/clean_report.json
+#!/usr/bin/env python3
+"""Normalise a raw_data.xlsx to the house format BEFORE it becomes seed/raw_data.xlsx:
+  * duplicate dates removed (policy = config dataset.dedupe_policy; "first" = what the original 15092026.R does)
+  * rows sorted by date
+  * every date is a real Excel date shown as dd/mm/yyyy (the format of the user's own file)
+  * numbers typed as text ('6121.70') become real numbers; empty value cells become the text NA
+Values themselves are never changed.
+  python scripts/clean_raw_data.py IN.xlsx --out seed/raw_data.xlsx --report docs/clean_report.json
 """
-import argparse, datetime as dt, json
-from openpyxl import load_workbook
+import argparse, datetime as dt, json, sys
+from pathlib import Path
+from openpyxl import Workbook, load_workbook
 
-ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--report", default=None)
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from ingest.common import load_config  # noqa: E402
+from ingest.merge import DATE_NUMBER_FORMAT, normalize_sheet  # noqa: E402
+
+ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default=None); ap.add_argument("--report", default=None)
 a = ap.parse_args()
-wb = load_workbook(a.xlsx); ws = wb.worksheets[0]
-seen, drop = {}, []
-for r in range(2, ws.max_row + 1):
-    v = ws.cell(r, 1).value
-    d = v.date() if isinstance(v, dt.datetime) else v
-    if d is None: continue
-    if d in seen: drop.append(seen[d])
-    seen[d] = r
-drop = sorted(drop, reverse=True)
-rep = {"rows_before": ws.max_row - 1, "deleted_excel_rows": sorted(drop), "kept": "last occurrence per date"}
-for r in drop: ws.delete_rows(r)
-dates = [ws.cell(r, 1).value for r in range(2, ws.max_row + 1)]
-rep.update(rows_after=ws.max_row - 1, strictly_increasing=all(b > a_ for a_, b in zip(dates, dates[1:])),
-           last_date=str(dates[-1].date()))
-wb.save(a.xlsx)
-if a.report: json.dump(rep, open(a.report, "w"), indent=2)
+policy = load_config()["dataset"]["dedupe_policy"]
+src = load_workbook(a.xlsx).worksheets[0]
+rows = list(src.iter_rows(values_only=True))
+header, body = list(rows[0]), [list(r) for r in rows[1:] if r and r[0] is not None]
+by_date, dropped = {}, []
+for i, r in enumerate(body):
+    d = r[0].date() if isinstance(r[0], dt.datetime) else r[0]
+    if d in by_date:
+        dropped.append(str(d))
+        if policy == "first":
+            continue
+    by_date[d] = r
+wb = Workbook(); ws = wb.active; ws.title = src.title
+ws.append(header)
+for d in sorted(by_date):
+    r = by_date[d]; r[0] = dt.datetime(d.year, d.month, d.day); ws.append(r)
+fix = normalize_sheet(ws, DATE_NUMBER_FORMAT)
+out = a.out or a.xlsx
+wb.save(out)
+rep = {"source": Path(a.xlsx).name, "rows_before": len(body), "rows_after": len(by_date), "duplicate_dates_removed": len(dropped),
+       "duplicates_kept": f"{policy} occurrence per date", "first_date": str(min(by_date)), "last_date": str(max(by_date)),
+       "date_number_format": DATE_NUMBER_FORMAT, **fix}
+if a.report:
+    Path(a.report).write_text(json.dumps(rep, indent=2))
 print(json.dumps(rep))

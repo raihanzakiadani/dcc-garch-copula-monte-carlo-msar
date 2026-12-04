@@ -4,13 +4,19 @@ name: fetch-test
 #   check=seed    validate seed/raw_data.xlsx (format, dates, NA convention) - run this after you replace the seed with your completed data
 #   check=ingest  run the real ingestion on a COPY of seed/raw_data.xlsx and show the new rows that would be appended;
 #                 the resulting file is attached to the run as artifact "ingest-test" (kept 3 days) for you to download and inspect
+#   check=compare cut the last 5 weekdays off a copy of the seed, refill them from the LIVE sources and compare every cell with the
+#                 value you typed from Bloomberg (accuracy report in the run Summary; nothing is published)
+#   On a pull request that changes the ingestion code/config/seed, check=compare runs automatically (live, read-only) so a change to
+#   the data fetching is proven against the real sources BEFORE it is merged.
 on:
+  pull_request:
+    paths: ["ingest/**", "config/pipeline.json", "seed/**", ".github/workflows/fetch-test.yml"]
   workflow_dispatch:
     inputs:
       check:
         description: "Which data-only check"
         type: choice
-        options: [probe, ingest, seed]
+        options: [probe, ingest, compare, seed]
         default: probe
 permissions:
   contents: read
@@ -23,6 +29,7 @@ jobs:
         image: ghcr.io/flaresolverr/flaresolverr:latest
         ports: ["8191:8191"]
     env:
+      CHECK: ${{ inputs.check || 'compare' }}
       FLARESOLVERR_URL: http://localhost:8191/v1
       PROXY_URL: ${{ secrets.PROXY_URL }}
       SRC_YAHOO_SHEET_CSV: "https://docs.google.com/spreadsheets/d/e/2PACX-1vSl3Q9PPdNnIJvhyh8hqjMtJCsaD4RzmORlsvrLqVjIbBdFV4qbxOzDs6j7kHtAUyz_Awk6v-pifBd6/pub?gid=1171375640&single=true&output=csv"
@@ -30,19 +37,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Wait for FlareSolverr (container needs time to start Chrome)
-        if: inputs.check != 'seed'
+        if: env.CHECK != 'seed'
         run: bash scripts/wait_flaresolverr.sh
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
       - name: Validate seed/raw_data.xlsx
-        if: inputs.check == 'seed'
+        if: env.CHECK == 'seed'
         run: python scripts/check_seed.py seed/raw_data.xlsx
       - name: Probe every source
-        if: inputs.check == 'probe'
+        if: env.CHECK == 'probe'
         run: python -m ingest.probe --seed seed/raw_data.xlsx
       - name: Ingest on a copy of the seed
-        if: inputs.check == 'ingest'
+        if: env.CHECK == 'ingest'
         run: |
           mkdir -p work audit
           cp seed/raw_data.xlsx work/raw_data.xlsx
@@ -53,8 +60,22 @@ jobs:
           RC=$?
           python scripts/ingest_summary.py work
           exit $RC
+      - name: Accuracy vs the Bloomberg rows of the seed (last 5 weekdays refilled from live sources)
+        if: env.CHECK == 'compare'
+        run: |
+          mkdir -p work
+          cp seed/phei_history.csv work/phei_history.csv
+          python -m ingest.capture_phei --store work/phei_history.csv || echo "::warning::PHEI capture failed"
+          python scripts/compare_ingest.py --seed seed/raw_data.xlsx --days 5 --phei-store work/phei_history.csv --out work/compare.json
       - uses: actions/upload-artifact@v4
-        if: inputs.check == 'ingest' && always()
+        if: env.CHECK == 'compare' && always()
+        with:
+          name: compare-test
+          path: work/compare.json
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: env.CHECK == 'ingest' && always()
         with:
           name: ingest-test
           path: |

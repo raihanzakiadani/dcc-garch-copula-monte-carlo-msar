@@ -18,9 +18,14 @@ from ingest.providers import web  # noqa: E402
 from ingest import phei_store  # noqa: E402
 from ingest.run_ingest import eligible_date, run_ingest  # noqa: E402
 
-SEED = ROOT / "seed" / "raw_data.xlsx"
+SEED = ROOT / "tests" / "fixtures" / "seed_oct2026" / "raw_data.xlsx"
 FIX = ROOT / "tests" / "fixtures"
 CFG = load_config()
+PROD_CFG = load_config()
+# The logic tests below check the chain arithmetic at full precision and the strict "no base -> FAILED_MISSING" rule.
+# Production rounds to the column's decimals and re-bases a missing chain base (tested separately in test_dec2026_fixes.py).
+CFG["dataset"]["round_to_history_decimals"] = False
+CFG["ingest"]["rebase_if_no_base"] = False
 NONIDX = [c for c, s in CFG["instruments"].items() if s["provider"] not in ("idx_index",)]
 md5 = lambda p: hashlib.md5(Path(p).read_bytes()).hexdigest()
 D1, D2 = dt.date(2026, 10, 9), dt.date(2026, 10, 12)
@@ -311,9 +316,13 @@ def test_sheet_csv_rejects_html_dupes_and_hides_url():
 
 
 def test_yahoo_instruments_now_come_from_sheet_feed():
-    for col in ("USDIDR BGN Curncy", "CO1 Comdty"):
-        k = CFG["instruments"][col]
-        assert k["provider"] == "sheet_csv" and k["csv_url_env"] == "SRC_YAHOO_SHEET_CSV" and k["column"] == col
+    # CO1 keeps the Yahoo sheet feed (corr 0.999 live). USDIDR: Yahoo IDR=X measured corr 0.32 live -> it is only the LAST alternate now.
+    k = CFG["instruments"]["CO1 Comdty"]
+    assert k["provider"] == "sheet_csv" and k["csv_url_env"] == "SRC_YAHOO_SHEET_CSV" and k["column"] == "CO1 Comdty"
+    u = CFG["instruments"]["USDIDR BGN Curncy"]
+    assert u["provider"] == "investing" and "usd-idr" in u["url"]
+    alt = u["alternates"][-1]
+    assert alt["provider"] == "sheet_csv" and alt["csv_url_env"] == "SRC_YAHOO_SHEET_CSV" and alt["column"] == "USDIDR BGN Curncy"
 
 
 def test_apps_script_logic():
@@ -499,7 +508,7 @@ def test_real_phei_seed_chains_and_a_missing_capture_becomes_NA(world, tmp_path)
     """seed/phei_history.csv = the two REAL PHEI values from the user's saved page (8 & 9 Oct 2026)."""
     from ingest.fetchers import REGISTRY
     x, last, by = world
-    store = ROOT / "seed" / "phei_history.csv"
+    store = ROOT / "tests" / "fixtures" / "seed_oct2026" / "phei_history.csv"
     reg = make_registry(by, last, [D1]); reg["phei"] = REGISTRY["phei"]
     r = run_ingest(str(x), CFG, {}, lambda: FakeIdx(idx_days(last, by, [D1])), {"http": None, "phei_store": str(store)}, reg, at(2026, 10, 12))
     assert r.status == SUCCESS, (r.reason, r.instruments["IBPRCPI Index"].detail)

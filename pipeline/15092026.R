@@ -1,6 +1,8 @@
 rm(list = ls())
 graphics.off()
 options(scipen = 999, stringsAsFactors = FALSE)
+# [DEC-2026 FORMAT] every Excel output shows dates like raw_data.xlsx (dd/mm/yyyy; openxlsx default was mm/dd/yyyy).
+options(openxlsx.dateFormat = "dd/mm/yyyy", openxlsx.datetimeFormat = "dd/mm/yyyy hh:mm:ss")
 set.seed(123)
 
 required_packages <- c(
@@ -2502,8 +2504,8 @@ raw_data[[date_col]] <- as.Date(raw_data[[date_col]])
 raw_data <- raw_data[order(raw_data[[date_col]], seq_len(nrow(raw_data))), ]
 
 # [REFACTOR-DEDUPE] original kept the FIRST row per date. Policy is now explicit via
-# RAW_DEDUPE_POLICY ("last" default = the later-ingested row supersedes; "first" = legacy behaviour).
-.dedupe_policy <- Sys.getenv("RAW_DEDUPE_POLICY", unset = "last")
+# RAW_DEDUPE_POLICY ("first" default = the original behaviour the stored models were estimated with; "last" = later row supersedes).
+.dedupe_policy <- Sys.getenv("RAW_DEDUPE_POLICY", unset = "first")
 n_dup <- sum(duplicated(raw_data[[date_col]]))
 if (n_dup > 0) {
   cat(">> PERINGATAN: Ditemukan", n_dup, "tanggal duplikat. Baris duplikat dihapus (policy =", .dedupe_policy, ").\n")

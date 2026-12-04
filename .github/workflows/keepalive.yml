@@ -1,0 +1,22 @@
+name: keepalive
+# GitHub DISABLES scheduled workflows of a public repository after 60 days without repository activity, and this pipeline
+# deliberately makes no commits (data goes to Releases). Re-enabling the workflows through the API every week keeps the
+# schedules alive without any commit. Costs a few seconds per week.
+on:
+  schedule:
+    - cron: "11 3 * * 0"      # Sunday 10:11 WIB
+  workflow_dispatch: {}
+permissions:
+  actions: write
+jobs:
+  keepalive:
+    if: github.repository == (vars.EXPECTED_REPOSITORY || 'raihanzakiadani/dcc-garch-copula-monte-carlo-msar')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+    steps:
+      - name: Re-enable scheduled workflows (resets the 60-day inactivity timer)
+        run: |
+          for wf in pipeline.yml phei-capture.yml keepalive.yml; do
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/enable" && echo "enabled $wf" || echo "::warning::could not enable $wf"
+          done

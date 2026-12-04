@@ -148,9 +148,31 @@ def yahoo_url(symbol: str, range_: str = "3mo") -> str:
 
 
 # ------------------------------------------------------------------ Investing.com (UNVERIFIED)
-def parse_investing(html: str, decimal: str = ".") -> pd.Series:
-    """id.investing.com: dd/mm/yyyy dates and decimal COMMA ("6,740") -> decimal=","; www: decimal=".".
-    Never guessed: the caller states it in config."""
+_DATE_FORMATS = {
+    # numeric layouts are AMBIGUOUS (10/09/2026 = 10 Sep or 9 Oct?) -> only the order declared for that page is tried
+    "dmy": ("%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y"),
+    "mdy": ("%m/%d/%Y", "%m-%d-%Y"),
+}
+_UNAMBIGUOUS = ("%b %d, %Y", "%d %b %Y", "%Y-%m-%d", "%d %B %Y", "%B %d, %Y")
+
+
+def parse_date_strict(s: str, order: str) -> dt.date | None:
+    s = s.strip()
+    for fmt in _UNAMBIGUOUS + _DATE_FORMATS[order]:
+        try:
+            return dt.datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def parse_investing(html: str, decimal: str = ".", date_order: str | None = None) -> pd.Series:
+    """id.investing.com: dd/mm/yyyy dates and decimal COMMA ("6,740") -> decimal=",", date_order="dmy";
+    www.investing.com: decimal=".", date_order="mdy" (US layout). Never guessed: the caller states both in config.
+    (Before Dec 2026 the parser tried dd/mm/yyyy FIRST on every page, so a US date like 10/09/2026 = 9 Oct became 10 Sep.)"""
+    order = date_order or ("dmy" if decimal == "," else "mdy")
+    if order not in _DATE_FORMATS:
+        raise ProviderError(f"investing: unknown date_order {order!r}")
     soup = BeautifulSoup(html, "html.parser")
     best = None
     for t in soup.find_all("table"):
@@ -171,13 +193,7 @@ def parse_investing(html: str, decimal: str = ".") -> pd.Series:
         c = [x.get_text(strip=True) for x in r.find_all("td")]
         if len(c) <= max(di, pi):
             continue
-        d = None
-        for fmt in ("%d/%m/%Y", "%d.%m.%Y", "%b %d, %Y", "%m/%d/%Y"):
-            try:
-                d = dt.datetime.strptime(c[di], fmt).date()
-                break
-            except ValueError:
-                pass
+        d = parse_date_strict(c[di], order)
         v = _num(c[pi], decimal)
         if d is not None and v is not None:
             out[d] = v

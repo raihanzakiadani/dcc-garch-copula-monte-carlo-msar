@@ -1,5 +1,7 @@
 rm(list = ls())
 options(scipen = 999, stringsAsFactors = FALSE)
+# [DEC-2026 FORMAT] Excel outputs show dates like raw_data.xlsx (dd/mm/yyyy; openxlsx default was mm/dd/yyyy).
+options(openxlsx.dateFormat = "dd/mm/yyyy", openxlsx.datetimeFormat = "dd/mm/yyyy hh:mm:ss")
 
 # ---------------------------------------------------------------------------------------------
 # [REFACTOR-NONINTERACTIVE] All locations come from environment variables set by the orchestrator
@@ -197,8 +199,8 @@ read_and_clean_raw_data <- function(path) {
   date_col <- names(raw_data)[1]
   raw_data[[date_col]] <- as.Date(raw_data[[date_col]])
   raw_data <- raw_data[order(raw_data[[date_col]], seq_len(nrow(raw_data))), ]
-  # [REFACTOR-DEDUPE] same policy as pipeline/15092026.R (RAW_DEDUPE_POLICY, default "last")
-  .dedupe_policy <- Sys.getenv("RAW_DEDUPE_POLICY", unset = "last")
+  # [REFACTOR-DEDUPE] same policy as pipeline/15092026.R (RAW_DEDUPE_POLICY, default "first" = original behaviour)
+  .dedupe_policy <- Sys.getenv("RAW_DEDUPE_POLICY", unset = "first")
   n_dup <- sum(duplicated(raw_data[[date_col]]))
   if (n_dup > 0) {
     cat(">> [DATA QUALITY] PERINGATAN:", n_dup, "tanggal duplikat ditemukan pada dataset baru. Baris duplikat dihapus (policy =", .dedupe_policy, ").\n")
@@ -561,7 +563,7 @@ update_stock_excel <- function(stock_name, daily_result, output_dir, mode_label)
   openxlsx::writeData(wb, "Regime Forecast (t+1 to t+10)", daily_result$regime_forecast)
   
   audit_note <- data.frame(
-    Update_Timestamp = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+    Update_Timestamp = format(Sys.time(), "%d/%m/%Y %H:%M:%S"),
     Update_Mode = mode_label,
     Pipeline_Version = PIPELINE_VERSION,
     Catatan = paste0(
