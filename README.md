@@ -1,8 +1,7 @@
 # IDX risk pipeline - otomatisasi GitHub Actions + Shiny tanpa republish
 
 Pipeline harian (Selasa-Sabtu 06.37 WIB, cadangan 16.37 WIB) yang mengambil data, memvalidasi, memperbarui `raw_data.xlsx`, menjalankan
-model (DAILY incremental setiap hari, FULL tiap minggu dengan close Jumat, jalan Sabtu 06.37 WIB), lalu menerbitkan satu paket artefak versi-bertanda yang diikuti
-dashboard Shiny **tanpa republish**.
+model (DAILY incremental setiap hari, FULL tiap minggu dengan close Jumat, jalan Sabtu 06.37 WIB).
 
 > **Audit Desember 2026:** `docs/AUDIT_2026-12.md` menjelaskan kenapa sejak 14 Okt tidak ada update otomatis, data yang salah,
 > format tanggal/desimal, dan apa yang diubah. `docs/STATUS.md`: apa yang sudah/belum teruji.
