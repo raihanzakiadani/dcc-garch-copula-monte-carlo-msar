@@ -5,7 +5,8 @@
 # asset manifest.json) LAST.  This file makes the running app follow that pointer, so new data needs NO republish.
 #
 # Environment variables (server side only - nothing here is ever sent to the browser):
-#   DATA_REPO            owner/repo that holds the releases            (required for remote mode)
+#   DATA_REPO            owner/repo that holds the releases. Default (Dec 2026): the pipeline repository below, so a deployed
+#                        app follows the newest data with NO configuration. DATA_REPO=local turns remote mode off (files next to app.R).
 #   DATA_GITHUB_TOKEN    fine-grained PAT, "Contents: read-only" on that one repo (needed only if repo is PRIVATE)
 #   DATA_REFRESH_SECONDS how often a new session re-checks the pointer (default 300)
 #   DATA_TIMEOUT_SECONDS per-request timeout (default 30; bundle download gets 4x)
@@ -77,8 +78,11 @@
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
 # Main entry. Returns the directory the app should load from.  Never throws.
+DATA_REPO_DEFAULT <- "raihanzakiadani/dcc-garch-copula-monte-carlo-msar"
+
 resolve_data_root <- function(local_fallback = getwd()) {
-  repo <- .dr_env("DATA_REPO"); token <- .dr_env("DATA_GITHUB_TOKEN")
+  repo <- .dr_env("DATA_REPO", DATA_REPO_DEFAULT); token <- .dr_env("DATA_GITHUB_TOKEN")
+  if (tolower(repo) %in% c("local", "none", "off")) repo <- ""
   every <- as.numeric(.dr_env("DATA_REFRESH_SECONDS", "300")); timeout <- as.numeric(.dr_env("DATA_TIMEOUT_SECONDS", "30"))
   cache <- .dr_env("DATA_CACHE_DIR", file.path(tempdir(), "idxdata"))
   has_local <- all(file.exists(file.path(local_fallback, .dr_required[1:2])))

@@ -1,20 +1,24 @@
 {
+  "repository": "raihanzakiadani/dcc-garch-copula-monte-carlo-msar",
   "timezone_local": "Asia/Jakarta",
-  "schedule_note": "Cron '0 11 * * 1-5' UTC == 18:00 WIB (UTC+7), Mon-Fri, same calendar date in UTC and WIB. Mode is decided from the WIB weekday at runtime: Friday -> FULL, otherwise DAILY.",
-  "full_pipeline_weekday_wib": 5,
+  "schedule_note": "Daily update (Dec 2026, owner request: compute overnight, model ready in the morning): main cron '37 23 * * 1-5' UTC = 06:37 WIB Tue-Sat. A weekday row is written only when ALL its closes are final: IDX 17:30 WIB same day, PHEI 18:00, yield 20:00, LME nickel 00:00, and the US/London-settled series (USDIDR, Brent, gold, coal, CPO) 06:30 WIB next day (gold closes 17:00 New York = 05:00 WIB), so the 06:37 run brings the previous weekday with every close of that day. Backup cron '37 9 * * 1-6' UTC = 16:37 WIB Mon-Sat (catches a dropped/late morning run; otherwise UP_TO_DATE in ~2 min). FULL (full_pipeline_weekday_wib=6): the Saturday 06:37 WIB run, i.e. the run that brings FRIDAY's close, does DAILY first and then the sharded FULL re-estimation, at most once per Saturday.",
+  "full_pipeline_weekday_wib": 6,
   "dataset": {
     "date_column": "Dates",
     "stock_pattern": "\\bIJ\\s*EQUITY\\b",
-    "dedupe_policy": "last",
+    "dedupe_policy": "first",
     "max_abs_daily_logret": 0.5,
     "revision_rel_tolerance": 1e-09,
     "revision_lookback_days": 10,
-    "anchor_rel_tolerance": 1e-06,
+    "anchor_rel_tolerance": 1e-05,
     "max_catchup_days": 45,
     "overlap_window_weekdays": 40,
     "overlap_min_n": 15,
     "max_abs_diff_yield_pp": 2.0,
-    "tail_carry_days": 2
+    "tail_carry_days": 2,
+    "date_number_format": "dd/mm/yyyy",
+    "round_to_history_decimals": true,
+    "decimals_lookback_rows": 20
   },
   "artifacts": {
     "required_core_files": [
@@ -51,9 +55,10 @@
   "ingest": {
     "required_failure_policy": "FAILED",
     "optional_failure_policy": "PARTIAL_SUCCESS",
-    "note": "Row calendar = every weekday (matches history: 0 missing weekdays since 2023). Closed-market days carry the last level forward (history convention), bounded by max_carry_days. on_required_failure='na' (default): a required instrument with no usable value gets the text NA for that day (PARTIAL_SUCCESS, never SUCCESS), up to max_consecutive_na days in a row; 'block' writes no row so the gap is caught up when the source recovers. max_catchup_days = longest gap filled in one run (further limited by each source's history window).",
+    "note": "Row calendar = every weekday (matches history: 0 missing weekdays since 2023). Closed-market days carry the last level forward (history convention), bounded by max_carry_days. on_required_failure='na' (default): a required instrument with no usable value gets the text NA for that day (PARTIAL_SUCCESS, never SUCCESS), up to max_consecutive_na days in a row; 'block' writes no row so the gap is caught up when the source recovers. max_catchup_days = longest gap filled in one run (further limited by each source's history window). rebase_if_no_base=true: when a chained source has no print on the last stored day (e.g. PHEI history did not cover the seed's last date, or MPOC's 10-day window was missed), the chain restarts from the source's first new print (that day repeats the last stored level = one zero return) instead of writing NA forever. Reported as a warning.",
     "on_required_failure": "na",
-    "max_consecutive_na": 5
+    "max_consecutive_na": 5,
+    "rebase_if_no_base": true
   },
   "instruments": {
     "JCI Index": {
@@ -69,36 +74,53 @@
     },
     "USDIDR BGN Curncy": {
       "required": true,
-      "provider": "sheet_csv",
-      "splice": "chain_return",
+      "provider": "investing",
+      "splice": "auto",
+      "level_tolerance": 0.003,
       "transform": "log",
-      "final_lag_hours_wib": 32,
+      "final_lag_hours_wib": 30.5,
       "max_carry_days": 5,
       "min_overlap_corr": 0.8,
-      "definition": "Yahoo IDR=X (USD/IDR) ADJUSTED close, delivered through a Google Sheet (apps_script/yahoo_feed.gs) as published CSV. UNVERIFIED live.",
-      "csv_url_env": "SRC_YAHOO_SHEET_CSV",
-      "column": "USDIDR BGN Curncy",
-      "decimal": "."
+      "definition": "Investing.com USD/IDR daily close (id page, www fallback); Yahoo IDR=X via the Google Sheet only as a last alternate. Yahoo IDR=X alone measured return corr 0.32 vs stored BGN history (live fetch-test 17 Oct 2026) = wrong data, so it is no longer the main source.",
+      "url": "https://id.investing.com/currencies/usd-idr-historical-data",
+      "decimal": ",",
+      "fallbacks": [
+        {
+          "url": "https://www.investing.com/currencies/usd-idr-historical-data",
+          "decimal": ".",
+          "date_order": "mdy"
+        }
+      ],
+      "alternates": [
+        {
+          "provider": "sheet_csv",
+          "csv_url_env": "SRC_YAHOO_SHEET_CSV",
+          "column": "USDIDR BGN Curncy",
+          "decimal": "."
+        }
+      ],
+      "date_order": "dmy"
     },
     "CO1 Comdty": {
       "required": true,
       "provider": "sheet_csv",
-      "splice": "chain_return",
+      "splice": "auto",
       "transform": "log",
-      "final_lag_hours_wib": 32,
+      "final_lag_hours_wib": 30.5,
       "max_carry_days": 5,
       "min_overlap_corr": 0.8,
       "definition": "Yahoo BZ=F (Brent front-month) ADJUSTED close, delivered through a Google Sheet (apps_script/yahoo_feed.gs) as published CSV. UNVERIFIED live.",
       "csv_url_env": "SRC_YAHOO_SHEET_CSV",
       "column": "CO1 Comdty",
-      "decimal": "."
+      "decimal": ".",
+      "level_tolerance": 0.003
     },
     "XAU Curncy": {
       "required": true,
       "provider": "investing",
-      "splice": "chain_return",
+      "splice": "auto",
       "transform": "log",
-      "final_lag_hours_wib": 32,
+      "final_lag_hours_wib": 30.5,
       "max_carry_days": 5,
       "min_overlap_corr": 0.65,
       "definition": "Investing.com ID XAU/USD close. VERIFIED parse on saved page; return corr vs stored Bloomberg history 0.78 (n=19, mean |diff| 0.35%/day; Stooq measured 0.93 over 40d but is blocked from GitHub). Threshold 0.65 only detects a broken/wrong feed.",
@@ -107,34 +129,40 @@
       "fallbacks": [
         {
           "url": "https://www.investing.com/currencies/xau-usd-historical-data",
-          "decimal": "."
+          "decimal": ".",
+          "date_order": "mdy"
         }
-      ]
+      ],
+      "level_tolerance": 0.003,
+      "date_order": "dmy"
     },
     "XW1 Comdty": {
       "required": true,
       "provider": "investing",
-      "splice": "chain_return",
+      "splice": "auto",
       "transform": "log",
-      "final_lag_hours_wib": 32,
+      "final_lag_hours_wib": 30.5,
       "max_carry_days": 5,
-      "min_overlap_corr": 0.9,
-      "definition": "Investing.com ID Newcastle Coal Futures close (main) with the English page as fallback. VERIFIED parse on both saved pages; return corr vs stored history 0.996 and 17/19 days EXACTLY equal -> same series as Bloomberg XW1. Note: the most recent day is revised after first display (148.90 vs 149.35 seen on two saves), hence the settle lag.",
+      "min_overlap_corr": 0.7,
+      "definition": "Investing.com ID Newcastle Coal Futures close (main) with the English page as fallback. VERIFIED parse on both saved pages; return corr vs stored history 0.996 and 17/19 days EXACTLY equal -> same series as Bloomberg XW1. Dec 2026: around the contract roll (end Nov) Investing and Bloomberg roll on different days, corr over 22d fell to 0.81 (live 5 Dec) -> threshold 0.7 still rejects a wrong/broken feed. Note: the most recent day is revised after first display (148.90 vs 149.35 seen on two saves), hence the settle lag.",
       "url": "https://id.investing.com/commodities/newcastle-coal-futures-historical-data",
       "decimal": ",",
       "fallbacks": [
         {
           "url": "https://www.investing.com/commodities/newcastle-coal-futures-historical-data",
-          "decimal": "."
+          "decimal": ".",
+          "date_order": "mdy"
         }
-      ]
+      ],
+      "level_tolerance": 0.003,
+      "date_order": "dmy"
     },
     "KO1 Comdty": {
       "required": true,
       "provider": "mpoc",
       "splice": "chain_return",
       "transform": "log",
-      "final_lag_hours_wib": 32,
+      "final_lag_hours_wib": 30.5,
       "max_carry_days": 5,
       "min_overlap_corr": null,
       "definition": "MPOC daily 'Settlement Price RM' (BMD CPO futures; page keeps only the last ~10 pricing days). Parser VERIFIED on saved page; values match stored KO1 exactly on 4 of 10 days, but stored KO1 dates are inconsistent by up to 1 day vs MPOC (lag-0 return corr -0.03, lag-1 0.64, n<=9) -> definition check DISABLED (overlap too short); junction may carry one day of misalignment.",
@@ -146,14 +174,15 @@
     "LMNIDS03 LME Comdty": {
       "required": true,
       "provider": "westmetall",
-      "splice": "chain_return",
+      "splice": "auto",
       "transform": "log",
       "final_lag_hours_wib": 24,
       "max_carry_days": 5,
       "min_overlap_corr": 0.55,
       "definition": "Westmetall LME Nickel cash-settlement. VERIFIED parse; return corr vs stored 0.70 (195d).",
       "url": "https://www.westmetall.com/en/markdaten.php?action=table&field=LME_Ni_cash",
-      "column": "LME Nickel Cash-Settlement"
+      "column": "LME Nickel Cash-Settlement",
+      "level_tolerance": 0.003
     },
     "IBPRCPI Index": {
       "required": true,
@@ -170,7 +199,7 @@
     "GTIDR1Y Govt": {
       "required": true,
       "provider": "investing",
-      "splice": "chain_diff",
+      "splice": "auto",
       "transform": "diff",
       "final_lag_hours_wib": 20,
       "max_carry_days": 5,
@@ -182,9 +211,13 @@
       "fallbacks": [
         {
           "url": "https://www.investing.com/rates-bonds/indonesia-1-year-bond-yield-historical-data",
-          "decimal": "."
+          "decimal": ".",
+          "date_order": "mdy"
         }
-      ]
+      ],
+      "level_tolerance_abs": 0.03,
+      "max_abs_diff_note": "sanity limit dataset.max_abs_diff_yield_pp applies in both modes",
+      "date_order": "dmy"
     }
   },
   "equity_default": {
@@ -193,5 +226,11 @@
     "splice": "level_exact",
     "final_lag_hours_wib": 17.5,
     "max_carry_days": 10
-  }
+  },
+  "full": {
+    "default_shards": 36,
+    "max_parallel": 20,
+    "note": "Used when the repository variable FULL_SHARDS is not set. Calibrate with the 'Shard timings' table (docs/RUNTIME.md)."
+  },
+  "splice_note": "splice=auto: if the source level agrees with the stored level (median over the last overlapping days within level_tolerance), the source value is written AS IS (rounded to the column's decimals) - same series as Bloomberg, no drift. Otherwise it is chain-linked on returns/differences."
 }

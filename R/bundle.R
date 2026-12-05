@@ -42,6 +42,7 @@ manifest <- list(
               instruments_ok = ing$n_instruments_ok, instruments_failed = ing$n_instruments_failed,
               failed_instruments = names(Filter(function(x) startsWith(x$status, "FAILED"), ing$instruments))),
   model = list(n_issuers = run$n_models, issuers_updated_this_run = run$n_models_updated, model_last_date_max = run$model_last_date_max,
+               models_updated = !isTRUE(run$models_stale), full_required = isTRUE(run$full_required),
                model_last_date_min = run$model_last_date_min,
                joint_distribution_last_full_run = if (isTRUE(run$joint_model_refreshed)) version_id else (prev$model$joint_distribution_last_full_run %||% "unknown"),
                joint_distribution_note = "DAILY updates regime probabilities only; JointDistribution_Model.rds is re-estimated by FULL (Fridays)."),

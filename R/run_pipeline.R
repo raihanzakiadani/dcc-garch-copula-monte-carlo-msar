@@ -17,13 +17,18 @@ work <- normalizePath(args$work %||% "work", mustWork = TRUE)
 ingest_path <- args$ingest %||% file.path(work, "ingest_result.json")
 out_path <- args$out %||% file.path(work, "run_result.json")
 allow_fallback <- !identical(tolower(Sys.getenv("ALLOW_DAILY_FALLBACK_FULL", "true")), "false")
+# [DEC-2026] The daily DATA update must not be lost when the DAILY model step cannot run (e.g. the stored models were
+# estimated on an older version of the history, so the strict historical-replica check refuses them until the next FULL).
+# Then the new raw_data.xlsx is published together with the PREVIOUS, untouched models (status PARTIAL_SUCCESS,
+# manifest model.models_updated=false). Set ALLOW_DATA_ONLY_PUBLISH=false to restore the old all-or-nothing behaviour.
+allow_data_only <- !identical(tolower(Sys.getenv("ALLOW_DATA_ONLY_PUBLISH", "true")), "false")
 repo <- repo_root(); cfg <- load_cfg()
 run_dir <- file.path(work, "_run"); dir.create(run_dir, showWarnings = FALSE, recursive = TRUE)
 
 res <- list(mode_requested = mode, mode_executed = NA_character_, status = "FAILED", reason = "", fallback_full = FALSE,
             fallback_reason = NA_character_, stages = list(), started = ts_both(), raw_max_date = NA_character_,
             n_models = 0L, n_models_updated = 0L, warnings = list(), validation = list(ok = FALSE, issues = list()),
-            pipeline_version = NA_character_, joint_model_refreshed = FALSE)
+            pipeline_version = NA_character_, joint_model_refreshed = FALSE, models_updated = FALSE, models_stale = FALSE)
 t_stage <- function(name, expr) {
   t0 <- Sys.time(); v <- force(expr)
   res$stages[[name]] <<- list(seconds = round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), done = TRUE)
@@ -69,27 +74,44 @@ run_hybrid <- function(m) {
 tail_log <- function(f, n = 25) if (file.exists(f)) paste(utils::tail(readLines(f, warn = FALSE), n), collapse = "\n") else ""
 
 executed <- mode
+data_only <- function(why) {
+  # previous models are still in the work dir untouched (the hybrid saves atomically and never on failure)
+  if (!allow_data_only || mode != "DAILY" || is.null(prev_models) || prev_n == 0) return(FALSE)
+  res$models_stale <<- TRUE; res$full_required <<- TRUE; res$mode_executed <<- "DATA_ONLY"
+  res$warnings[[length(res$warnings) + 1]] <<- paste0("MODELS NOT UPDATED (data-only publish; the next FULL re-estimates them): ", why)
+  log_msg("WARN", "DATA-ONLY publish: ", why)
+  TRUE
+}
 hy <- t_stage(paste0("model_", tolower(mode)), run_hybrid(mode))
 if (mode == "DAILY" && isTRUE(hy$status$full_required)) {          # no usable model and FULL fallback is disabled in this job
   res$full_required <- TRUE; res$mode_executed <- "NONE"
-  finish("FAILED", "FULL REQUIRED (no usable model). Run the workflow with mode FULL.")
+  if (!data_only("no usable model (FULL REQUIRED)")) finish("FAILED", "FULL REQUIRED (no usable model). Run the workflow with mode FULL.")
 }
-if (mode == "DAILY" && !isTRUE(hy$status$ok) && length(hy$status$needs_full) > 0) {
-  reason <- paste0(length(hy$status$needs_full), " stock(s) failed DAILY validation: ", paste(utils::head(hy$status$needs_full, 5), collapse = ", "))
-  if (!allow_fallback) { res$full_required <- TRUE; res$mode_executed <- "NONE"; finish("FAILED", paste0("FULL REQUIRED: ", reason, " (fallback to FULL disabled in this job)")) }
-  log_msg("WARN", "DAILY -> FULL fallback: ", reason)
-  res$fallback_full <- TRUE; res$fallback_reason <- reason
-  hy <- t_stage("model_full_fallback", run_hybrid("FULL")); executed <- "FULL"
+if (!res$models_stale && mode == "DAILY" && !isTRUE(hy$status$ok) && length(hy$status$needs_full) > 0) {
+  reason <- paste0(length(hy$status$needs_full), " stock(s) failed DAILY validation: ", paste(utils::head(hy$status$needs_full, 5), collapse = ", "),
+                   " - first reason: ", substr(as.character(hy$status$needs_full_reasons[[1]] %||% ""), 1, 160))
+  if (!allow_fallback) {
+    res$full_required <- TRUE; res$mode_executed <- "NONE"
+    if (!data_only(reason)) finish("FAILED", paste0("FULL REQUIRED: ", reason, " (fallback to FULL disabled in this job)"))
+  } else {
+    log_msg("WARN", "DAILY -> FULL fallback: ", reason)
+    res$fallback_full <- TRUE; res$fallback_reason <- reason
+    hy <- t_stage("model_full_fallback", run_hybrid("FULL")); executed <- "FULL"
+  }
 }
-res$mode_executed <- if (isTRUE(hy$status$fallback_full) || res$fallback_full) "FULL" else executed
-if (isTRUE(hy$status$fallback_full) && !res$fallback_full) { res$fallback_full <- TRUE; res$fallback_reason <- hy$status$fallback_reason }
+if (!res$models_stale) {
+  res$mode_executed <- if (isTRUE(hy$status$fallback_full) || res$fallback_full) "FULL" else executed
+  if (isTRUE(hy$status$fallback_full) && !res$fallback_full) { res$fallback_full <- TRUE; res$fallback_reason <- hy$status$fallback_reason }
+}
 res$pipeline_version <- "HYBRID_1.0"
-if (!isTRUE(hy$status$ok) || hy$rc != 0) {
+if (!res$models_stale && (!isTRUE(hy$status$ok) || hy$rc != 0)) {
   res$log_tail <- tail_log(hy$log)
-  finish("FAILED", paste0("model stage failed (rc=", hy$rc, "): ", hy$status$note %||% "see hybrid log"))
+  why <- paste0("model stage failed (rc=", hy$rc, "): ", hy$status$note %||% "see hybrid log")
+  if (!data_only(why)) finish("FAILED", why)
 }
+res$models_updated <- !res$models_stale
 res$joint_model_refreshed <- identical(res$mode_executed, "FULL")
-res$n_models_updated <- as.integer(hy$status$n_updated %||% 0L)
+res$n_models_updated <- if (res$models_stale) 0L else as.integer(hy$status$n_updated %||% 0L)
 
 # ---- stage: artifact validation (uses the dashboard's own acceptance function) ----
 v <- t_stage("validate_artifacts", {
@@ -111,7 +133,10 @@ v <- t_stage("validate_artifacts", {
     }
     ld <- vapply(mm, function(m) as.character(max(as.Date(m$final_fit$last_actual_date))), character(1))
     res$model_last_date_max <- max(ld); res$model_last_date_min <- min(ld)
-    if (as.Date(max(ld)) < as.Date(res$raw_max_date) - 10) issues <- c(issues, paste("models not advancing: newest model date", max(ld), "vs raw", res$raw_max_date))
+    if (as.Date(max(ld)) < as.Date(res$raw_max_date) - 10) {
+      msg <- paste("models not advancing: newest model date", max(ld), "vs raw", res$raw_max_date)
+      if (res$models_stale) res$warnings[[length(res$warnings) + 1]] <- msg else issues <- c(issues, msg)
+    }
     miss_wb <- names(mm)[!file.exists(file.path(work, paste0("Output_MarkovRegimeSwitching_", gsub("[^A-Za-z0-9]", "_", names(mm)), ".xlsx")))]
     if (length(miss_wb) > 0) res$warnings[[length(res$warnings) + 1]] <- paste("no per-issuer workbook for:", paste(utils::head(miss_wb, 8), collapse = ","))
   }

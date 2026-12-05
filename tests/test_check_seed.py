@@ -73,7 +73,7 @@ def test_warnings_for_jump_and_NA_in_required_last_row(tmp_path):
 
 
 def test_real_seed_passes():
-    e, w, info = check(ROOT / "seed" / "raw_data.xlsx", CFG, TODAY)
+    e, w, info = check(ROOT / "tests" / "fixtures" / "seed_oct2026" / "raw_data.xlsx", CFG, TODAY)
     assert e == [] and info["rows"] >= 3590 and info["NA_cells"] > 30000
 
 
@@ -88,5 +88,5 @@ def test_warns_when_phei_seed_lacks_the_last_data_date(tmp_path):
 
 def test_repo_phei_seed_covers_the_live_observation():
     from ingest.phei_store import load
-    h = load(ROOT / "seed" / "phei_history.csv")
+    h = load(ROOT / "tests" / "fixtures" / "seed_oct2026" / "phei_history.csv")
     assert h[dt.date(2026, 10, 13)][0] == 114.3665 and h[dt.date(2026, 10, 12)][0] == 114.4903 and h[dt.date(2026, 10, 9)][0] == 114.5095

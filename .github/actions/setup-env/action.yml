@@ -1,9 +1,12 @@
 name: setup-env
-description: Python deps + system libs + pinned R + R packages (cached)
+description: Python deps + pinned R + R packages (cached). profile=daily installs only the 6 light packages the DAILY job needs.
 inputs:
   python:
     description: install python requirements
     default: "true"
+  profile:
+    description: "daily (light: Hybrid DAILY + bundle) or full (rugarch/rmgarch/copula toolchain)"
+    default: "full"
 runs:
   using: composite
   steps:
@@ -14,6 +17,7 @@ runs:
       shell: bash
       run: pip install -r requirements.txt
     - name: System libraries for R packages (rugarch/rmgarch/copula toolchain)
+      if: inputs.profile != 'daily'
       shell: bash
       run: |
         sudo apt-get update
@@ -25,7 +29,9 @@ runs:
     - uses: actions/cache@v4
       with:
         path: ${{ env.R_LIBS_USER }}
-        key: rlib-${{ runner.os }}-4.4.2-${{ hashFiles('config/r_packages.txt', 'config/r_snapshot.txt', 'renv.lock') }}
+        key: rlib-${{ inputs.profile }}-${{ runner.os }}-4.4.2-${{ hashFiles('config/r_packages.txt', 'config/r_packages_daily.txt', 'config/r_snapshot.txt', 'renv.lock') }}
     - name: Install R packages (date-pinned snapshot)
       shell: bash
+      env:
+        R_PACKAGES_FILE: ${{ inputs.profile == 'daily' && 'config/r_packages_daily.txt' || 'config/r_packages.txt' }}
       run: Rscript scripts/install_deps.R

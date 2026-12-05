@@ -1,17 +1,18 @@
 name: phei-capture
-# PHEI shows ONE day only. This extra retry (19:30 WIB) makes sure a day is never lost if the main run captured too early.
+# PHEI shows ONE day only (Last + Previous). The daily pipeline captures it every morning; this evening retry
+# (19:37 WIB, odd minute because GitHub drops/delays crons at :00/:30) makes sure a day is never lost if a morning run was dropped.
 on:
   schedule:
-    - cron: "30 12 * * 1-5"
+    - cron: "37 12 * * 1-5"
   workflow_dispatch: {}
 permissions:
   contents: write
 concurrency:
-  group: pipeline-prod
+  group: phei-history   # own group: a pending capture must never replace (cancel) a pending daily pipeline run
   cancel-in-progress: false
 jobs:
   capture:
-    if: vars.EXPECTED_REPOSITORY == github.repository
+    if: github.repository == (vars.EXPECTED_REPOSITORY || 'raihanzakiadani/dcc-garch-copula-monte-carlo-msar')
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-24.04' }}
     timeout-minutes: 15
     services:

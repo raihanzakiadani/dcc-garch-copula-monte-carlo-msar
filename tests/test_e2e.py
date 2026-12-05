@@ -41,7 +41,7 @@ def rel(*a, env, check=True):
 def make_version(tmp, name, n_new, env, mode="DAILY", base=None):
     """fetch state -> (append data) -> run -> bundle -> publish. Returns (work, dist, manifest)."""
     work = tmp / f"work_{name}"
-    rel("fetch", "--work", work, "--repo", "o/r", "--seed", ROOT / "seed/raw_data.xlsx", env=env)
+    rel("fetch", "--work", work, "--repo", "o/r", "--seed", ROOT / "tests/fixtures/seed_oct2026/raw_data.xlsx", env=env)
     return work
 
 
@@ -132,10 +132,14 @@ def test_history_revision_triggers_recorded_fallback_and_never_promotes_partial(
     before = hashlib.md5((w / "All_Markov_Models.rds").read_bytes()).hexdigest()
     r, res = run_and_bundle(w, tmp_path)
     assert res["fallback_full"] is True and "failed DAILY validation" in res["fallback_reason"]
-    if not HAVE_STACK:        # sandbox: FULL cannot complete -> FAILED, and nothing is promotable
-        assert res["status"] == "FAILED" and r.returncode == 1
-        br, _ = bundle(w, tmp_path); assert br.returncode != 0
-    assert res["mode_executed"] == "FULL"
+    if not HAVE_STACK:        # sandbox: FULL cannot complete -> the NEW DATA is still published with the OLD, untouched models
+        assert res["status"] == "PARTIAL_SUCCESS" and res["mode_executed"] == "DATA_ONLY" and res["models_updated"] is False
+        assert hashlib.md5((w / "All_Markov_Models.rds").read_bytes()).hexdigest() == before      # never a mixed/partial model set
+        br, dist = bundle(w, tmp_path, "7"); assert br.returncode == 0, br.stderr[-500:]
+        m = json.loads((dist / "manifest.json").read_text())
+        assert m["status"] == "PARTIAL_SUCCESS" and m["model"]["models_updated"] is False and m["model"]["full_required"] is True
+    else:
+        assert res["mode_executed"] == "FULL"
 
 
 def test_first_run_no_models_uses_FULL_and_records_it(tmp_path, synth_models):
@@ -197,8 +201,16 @@ def test_corrupt_latest_bundle_recovers_previous_and_rollback(tmp_path, synth_mo
 
 def test_first_run_fetch_seeds_when_no_release(tmp_path):
     env = gh_env(tmp_path); w = tmp_path / "w"
-    rel("fetch", "--work", w, "--repo", "o/r", "--seed", ROOT / "seed/raw_data.xlsx", env=env)
+    rel("fetch", "--work", w, "--repo", "o/r", "--seed", ROOT / "tests/fixtures/seed_oct2026/raw_data.xlsx", env=env)
     assert (w / "raw_data.xlsx").exists() and json.loads((w / "state_info.json").read_text())["source"] == "seed"
+
+
+def test_first_run_fetch_also_seeds_the_users_models(tmp_path):
+    env = gh_env(tmp_path); w = tmp_path / "w"
+    rel("fetch", "--work", w, "--repo", "o/r", "--seed", ROOT / "seed/raw_data.xlsx", env=env)
+    info = json.loads((w / "state_info.json").read_text())
+    assert info["source"] == "seed" and set(info["seed_models"]) == {"All_Markov_Models.rds", "JointDistribution_Model.rds"}
+    assert (w / "All_Markov_Models.rds").stat().st_size == (ROOT / "seed/All_Markov_Models.rds").stat().st_size
 
 
 # ------------------------------------------------------------------------------------------------ Shiny retrieval
@@ -312,6 +324,18 @@ def test_revision_without_full_fallback_reports_FULL_REQUIRED(tmp_path, synth_mo
     w = tmp_path / "work"; shutil.copytree(synth_models, w)
     state(w, "revise", 320, 300, 3); ingest_json(w, "SUCCESS", 3)
     before = hashlib.md5((w / "All_Markov_Models.rds").read_bytes()).hexdigest()
-    r, res = run_and_bundle(w, tmp_path, env={"ALLOW_DAILY_FALLBACK_FULL": "false", "HYBRID_ALLOW_FULL_FALLBACK": "false"})
+    # old all-or-nothing behaviour (ALLOW_DATA_ONLY_PUBLISH=false): FAILED, nothing promotable
+    r, res = run_and_bundle(w, tmp_path, env={"ALLOW_DAILY_FALLBACK_FULL": "false", "HYBRID_ALLOW_FULL_FALLBACK": "false", "ALLOW_DATA_ONLY_PUBLISH": "false"})
     assert res["status"] == "FAILED" and res["full_required"] is True and "FULL REQUIRED" in res["reason"]
+    assert hashlib.md5((w / "All_Markov_Models.rds").read_bytes()).hexdigest() == before
+
+
+def test_revision_on_hosted_daily_publishes_data_only_with_untouched_models(tmp_path, synth_models):
+    """The hosted DAILY job (no FULL fallback): the day's data must still reach the dashboard; models stay as they were until FULL."""
+    w = tmp_path / "work"; shutil.copytree(synth_models, w)
+    state(w, "revise", 320, 300, 3); ingest_json(w, "SUCCESS", 3)
+    before = hashlib.md5((w / "All_Markov_Models.rds").read_bytes()).hexdigest()
+    r, res = run_and_bundle(w, tmp_path, env={"ALLOW_DAILY_FALLBACK_FULL": "false", "HYBRID_ALLOW_FULL_FALLBACK": "false"})
+    assert r.returncode == 0 and res["status"] == "PARTIAL_SUCCESS" and res["mode_executed"] == "DATA_ONLY"
+    assert res["full_required"] is True and res["models_stale"] is True and any("MODELS NOT UPDATED" in x for x in res["warnings"])
     assert hashlib.md5((w / "All_Markov_Models.rds").read_bytes()).hexdigest() == before

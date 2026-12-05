@@ -7,7 +7,7 @@ Nama kolom Bloomberg **tidak diubah** dan tidak dikirim ke sumber mana pun. Ia h
 |---|---|---|---|
 | `JCI Index` | `COMPOSITE` | IDX GetIndexSummary | belum (live) |
 | `<KODE> IJ EQUITY` (71 saham) | `<KODE>` (4 huruf pertama) | IDX GetStockSummary | belum (live) |
-| `USDIDR BGN Curncy` | Yahoo **`IDR=X`** (adj close) | Yahoo lewat Google Sheet (`apps_script/yahoo_feed.gs`) | belum (butuh feed nyata) |
+| `USDIDR BGN Curncy` | Investing **USD/IDR** (`usd-idr-historical-data`); alternatif terakhir Yahoo **`IDR=X`** | id.investing.com (www cadangan); Yahoo lewat Google Sheet | Yahoo `IDR=X`: korelasi 0,32 (live 17 Okt) → diganti Des 2026 |
 | `CO1 Comdty` | Yahoo **`BZ=F`** (adj close) | Yahoo lewat Google Sheet | belum (butuh feed nyata) |
 | `XAU Curncy` | Investing.com ID XAU/USD (`xau-usd-historical-data`) | id.investing.com | ya: korelasi return 0,78 (19 hari), selisih rata-rata 0,35%/hari; level cocok (rasio 1,001) |
 | `XW1 Comdty` | Investing.com **ID** Newcastle Coal Futures (utama), halaman `www` (cadangan) | id.investing.com | **ya, sangat baik: korelasi 0,996; 17 dari 19 hari nilainya persis sama** -> seri yang sama |

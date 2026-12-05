@@ -1,7 +1,7 @@
 suppressPackageStartupMessages(library(readxl))
 source("tests/R/helpers_synth.R")                       # extract_functions()
 pipe <- extract_functions("pipeline/15092026.R", c("calc_log_return","detect_suspend_blocks","detect_transformation_type","transform_series"), new.env(parent=globalenv()))
-orig <- suppressWarnings(as.data.frame(read_excel("seed/raw_data.xlsx", sheet = 1)))
+orig <- suppressWarnings(as.data.frame(read_excel("tests/fixtures/seed_oct2026/raw_data.xlsx", sheet = 1)))
 new  <- suppressWarnings(as.data.frame(read_excel(Sys.getenv("INGESTED_XLSX", "/tmp/ingested.xlsx"), sheet = 1)))
 chk <- function(n, ok, d="") cat(sprintf("[%s] %s %s\n", if (ok) "PASS" else "FAIL", n, d))
 chk("nama & urutan kolom identik dengan file asli", identical(names(orig), names(new)))
